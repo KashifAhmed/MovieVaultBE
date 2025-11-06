@@ -11,6 +11,7 @@ import {
   ParseFilePipe,
   MaxFileSizeValidator,
   FileTypeValidator,
+  BadRequestException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiConsumes, ApiBody, ApiOperation } from '@nestjs/swagger';
@@ -19,58 +20,66 @@ import { extname } from 'path';
 import { MoviesService } from './movies.service';
 import { CreateMovieDto } from './dto/create-movie.dto';
 import { UpdateMovieDto } from './dto/update-movie.dto';
-import { Multer } from 'multer';
+import { memoryStorage } from 'multer';
+import { UploadService } from 'src/shared/upload.service';
 
 @ApiTags('movies')
 @Controller('movies')
 export class MoviesController {
-  constructor(private readonly moviesService: MoviesService) {}
+  constructor(private readonly moviesService: MoviesService, private readonly uploadService: UploadService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a new movie with image upload' })
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        title: { type: 'string' },
-        publishYear: { type: 'number' },
-        image: {
-          type: 'string',
-          format: 'binary',
-        },
+@ApiOperation({ summary: 'Create a new movie with image upload' })
+@ApiConsumes('multipart/form-data')
+@ApiBody({
+  schema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string' },
+      publishYear: { type: 'number' },
+      image: {
+        type: 'string',
+        format: 'binary',
       },
-      required: ['title', 'publishYear'],
     },
-  })
-  @UseInterceptors(
-    FileInterceptor('image', {
-      storage: diskStorage({
-        destination: './uploads/movies',
-        filename: (req, file, callback) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
-          callback(null, `movie-${uniqueSuffix}${ext}`);
-        },
-      }),
+    required: ['title', 'publishYear'],
+  },
+})
+@UseInterceptors(
+  FileInterceptor('image', {
+    storage: memoryStorage(), // Changed from diskStorage to memoryStorage
+    limits: {
+      fileSize: 5 * 1024 * 1024, // 5MB
+    },
+  }),
+)
+create(
+  @Body() createMovieDto: CreateMovieDto,
+  @UploadedFile(
+    new ParseFilePipe({
+      validators: [
+        new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }), // 5MB
+        // new FileTypeValidator({ fileType: /(jpg|jpeg|png|gif|webp)$/ }), TODO: Enable this option later
+      ],
+      fileIsRequired: false,
     }),
   )
-  create(
-    @Body() createMovieDto: CreateMovieDto,
-    @UploadedFile(
-      new ParseFilePipe({
-        validators: [
-          new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }), // 5MB
-          new FileTypeValidator({ fileType: /(jpg|jpeg|png|gif|webp)$/ }),
-        ],
-        fileIsRequired: false,
-      }),
-    )
-    file?: Multer.File,
-  ) {
-    return this.moviesService.create(createMovieDto);
+  file?: Express.Multer.File,
+) {
+  if (file) {
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    const maxSize = 5 * 1024 * 1024; // 5MB
+    
+    try {
+      this.uploadService.validateFile(file, {allowedMimeTypes, maxSize});
+    } catch (error) {
+      throw new BadRequestException(error.message);
+    }
+
+    return this.moviesService.create(createMovieDto, file);  
   }
+  return this.moviesService.create(createMovieDto);
+}
 
   @Get()
   @ApiOperation({ summary: 'Get all movies' })
@@ -125,8 +134,9 @@ export class MoviesController {
         fileIsRequired: false,
       }),
     )
-    file?: Multer.File,
+    file?: Express.Multer.File,
   ) {
+    debugger
     return this.moviesService.update(id, updateMovieDto);
   }
 
