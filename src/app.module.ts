@@ -5,7 +5,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { databaseConfig } from './config/database.config';
 import { validate } from './config/env.validation';
-import { UsersModule } from './modules/users/users.module';
+import { MoviesModule } from './modules/movies/movies.module';
 
 @Module({
   imports: [
@@ -26,7 +26,7 @@ import { UsersModule } from './modules/users/users.module';
       },
       inject: [ConfigService],
     }),
-    UsersModule,
+    MoviesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
